@@ -3,6 +3,7 @@
 import { $, $$, esc, scrollBehavior } from './dom.js';
 import { toast } from './toast.js';
 import { fmt, parseDuration, parseQuick } from '../lib/duration.js';
+import { parseDocUrl } from '../lib/gdoc.js';
 import { PALETTE, createGroup, createTask, groupTotals, unitWords, kindOf } from '../state/model.js';
 import { state, commit, snapshot, logEvent, findTask, findGroup } from '../state/store.js';
 
@@ -10,6 +11,8 @@ const groupsEl = () => $('#groups');
 let planned = new Set(); // task ids in the current work session
 let words = { one: 'song', One: 'Song', many: 'songs', Many: 'Songs' };
 let example = 'record vocals 30m';
+let docWord = 'lyrics'; // what a card's linked Google Doc is called
+let editingDoc = null; // id of the card whose doc link is being edited
 
 function taskHTML(t) {
   return `
@@ -19,6 +22,26 @@ function taskHTML(t) {
       <input class="t-dur" data-field="tdur" value="${fmt(t.minutes)}" aria-label="Time estimate" spellcheck="false">
       <button class="icon del" data-act="deltask" aria-label="Delete task">✕</button>
     </li>`;
+}
+
+function docHTML(g) {
+  if (editingDoc === g.id) {
+    return `
+      <form class="g-doc editing">
+        <input class="doc-url" value="${esc(g.docUrl)}" placeholder="Paste a Google Docs link" aria-label="Google Docs link for ${esc(g.name)}" inputmode="url" autocomplete="off" spellcheck="false">
+        <button class="btn" type="submit">Save</button>
+        <button class="btn ghost" type="button" data-act="canceldoc">Cancel</button>
+      </form>`;
+  }
+  if (!g.docUrl) {
+    return `<div class="g-doc unlinked"><button class="doc-btn" data-act="editdoc" aria-label="Link ${docWord} for ${esc(g.name)}">+ Link ${docWord}</button></div>`;
+  }
+  return `
+    <div class="g-doc">
+      <a class="doc-link" href="${esc(g.docUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${docWord} for ${esc(g.name)} in a new tab">Open ${docWord} <span aria-hidden="true">↗</span></a>
+      <button class="doc-btn" data-act="editdoc" aria-label="Change ${docWord} link for ${esc(g.name)}">Change</button>
+      <button class="doc-btn" data-act="unlinkdoc" aria-label="Unlink ${docWord} from ${esc(g.name)}">Unlink</button>
+    </div>`;
 }
 
 function groupHTML(g) {
@@ -38,6 +61,7 @@ function groupHTML(g) {
         <button class="icon del" data-act="delgroup" aria-label="Delete ${words.one}">✕</button>
       </header>
       <div class="g-bar"><span style="width:${pct.toFixed(1)}%"></span></div>
+      ${docHTML(g)}
       <ul class="tasks">${ordered.map(taskHTML).join('')}</ul>
       <div class="quick-wrap">
         <input class="quick" data-gid="${g.id}" placeholder="Add a task… e.g. ${esc(example)}" aria-label="Add a task to ${esc(g.name)}" spellcheck="false">
@@ -50,6 +74,7 @@ export function renderList(s, focusQuick) {
   planned = new Set(s.session?.taskIds);
   words = unitWords(s);
   example = kindOf(s).example;
+  docWord = kindOf(s).doc || 'doc';
   el.innerHTML = s.groups.length
     ? s.groups.map(groupHTML).join('')
     : `<div class="empty"><h3>No ${esc(words.many)} yet</h3>Add a ${esc(words.one)}, then list everything it still needs, with a time for each.</div>`;
@@ -101,6 +126,36 @@ function addGroup(fromTemplate) {
   }
 }
 
+/** Re-renders the list with one card's doc link open for editing, or (with null) closes the editor. */
+function editDoc(gid) {
+  const closing = editingDoc;
+  editingDoc = gid;
+  commit({ list: true });
+  if (gid) {
+    const input = $(`.group[data-gid="${gid}"] .doc-url`);
+    input?.focus();
+    input?.select();
+  } else {
+    $(`.group[data-gid="${closing}"] .g-doc :is(a, button)`)?.focus();
+  }
+}
+
+function onSubmit(e) {
+  if (!e.target.matches('.g-doc')) return;
+  e.preventDefault();
+  const g = findGroup(e.target.closest('.group').dataset.gid);
+  if (!g) return;
+  const input = $('.doc-url', e.target);
+  const url = parseDocUrl(input.value);
+  if (!url && input.value.trim()) {
+    toast("That isn't a link to a Google Doc. Copy it from the doc's Share button or address bar.");
+    input.focus();
+    return;
+  }
+  g.docUrl = url || '';
+  editDoc(null);
+}
+
 function onClick(e) {
   const btn = e.target.closest('[data-act]');
   if (!btn || btn.dataset.act === 'toggle') return;
@@ -117,6 +172,19 @@ function onClick(e) {
       g.color = PALETTE[(PALETTE.indexOf(g.color) + 1) % PALETTE.length];
       commit({ list: true });
       break;
+    case 'editdoc':
+      editDoc(g.id);
+      break;
+    case 'canceldoc':
+      editDoc(null);
+      break;
+    case 'unlinkdoc': {
+      const snap = snapshot();
+      g.docUrl = '';
+      commit({ list: true });
+      toast(`Unlinked ${docWord} from "${g.name}"`, snap);
+      break;
+    }
     case 'delgroup': {
       const snap = snapshot();
       state.groups.splice(state.groups.indexOf(g), 1);
@@ -194,6 +262,8 @@ function onKeydown(e) {
     logEvent('add', q.minutes);
     commit({ list: true, focusQuick: g.id, float: { text: `+${fmt(q.minutes)} added`, cls: 'add' } });
     if (!q.explicit) toast(`No time given, so "${q.name}" got ${fmt(q.minutes)}. Edit it any time.`);
+  } else if (el.classList.contains('doc-url') && e.key === 'Escape') {
+    editDoc(null);
   } else if ((el.dataset.field === 'tname' || el.dataset.field === 'gname') && e.key === 'Enter') {
     el.blur();
   } else if (el.dataset.field === 'tdur') {
@@ -259,6 +329,7 @@ export function initList({ onHoverTask }) {
   const root = groupsEl();
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
+  root.addEventListener('submit', onSubmit);
   root.addEventListener('input', onInput);
   root.addEventListener('keydown', onKeydown);
   root.addEventListener('mouseover', e => onHoverTask(e.target.closest('.task')?.dataset.tid ?? null));

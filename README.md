@@ -21,6 +21,7 @@ src/
   main.js             entry: wires modules together and re-renders on every commit
   lib/                pure helpers, no DOM
     duration.js       parse/format "30m", "1h30", "record vocals + 45 minutes"
+    gdoc.js           recognizes Google Docs / Drive links
     schedule.js       finish-date projection from hours/day and work days
   state/
     model.js          project kinds, data shape, defaults, sample album, validation, totals
@@ -41,7 +42,7 @@ src/
 tests/                Vitest; app.smoke.test.js boots the real page in jsdom
 ```
 
-Saved data is a workspace: `{ version: 2, activeId, projects: [...] }`. Each project has the version-1 shape (`project`, `groups`, `template`, `log`, `session`, `sessions`) plus an `id`; `project.kind` (music / art / writing / other) picks starting defaults and `project.unit` is what one card is called. Version-1 saves and exports load as a one-project workspace. Only one work session runs at a time across projects.
+Saved data is a workspace: `{ version: 2, activeId, projects: [...] }`. Each project has the version-1 shape (`project`, `groups`, `template`, `log`, `session`, `sessions`) plus an `id`; `project.kind` (music / art / writing / other) picks starting defaults and `project.unit` is what one card is called. Each card can hold a `docUrl`, a link to its Google Doc (lyrics, for a song); only the link is stored. Version-1 saves and exports load as a one-project workspace. Only one work session runs at a time across projects.
 
 Data flow: UI handlers mutate `state` (the active project) from `store.js`, then call `commit(opts)`. That saves to localStorage and notifies `main.js`, which re-renders stats and the tank (and the list/settings when `opts` asks for it).
 

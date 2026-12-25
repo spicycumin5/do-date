@@ -1,16 +1,19 @@
 // Pure data model: shapes, defaults, validation and derived totals. No DOM, no storage.
 
+import { parseDocUrl } from '../lib/gdoc.js';
+
 export const PALETTE = ['#e8845c', '#e9b949', '#7fb77e', '#5fa8b8', '#8a8fe0', '#c97bb5', '#d9615f', '#a3a35a'];
 
 const t = (name, minutes) => ({ name, minutes });
 
 /**
  * Starting points for a new project. `unit` is what one card in the list is called; `example` and `goal` seed
- * the quick-add and session-goal placeholders. Both, and the template, can be changed per project in settings.
+ * the quick-add and session-goal placeholders. The unit and the template can be changed per project in settings.
+ * `doc` is what a card's linked Google Doc is called ("doc" when unset).
  */
 export const KINDS = {
   music: {
-    label: 'Music', name: 'My album', unit: 'song', example: 'record vocals 30m', goal: 'Opener vocals tracked and comped',
+    label: 'Music', name: 'My album', unit: 'song', doc: 'lyrics', example: 'record vocals 30m', goal: 'Opener vocals tracked and comped',
     template: [t('Write lyrics', 60), t('Demo', 60), t('Record instruments', 90), t('Record vocals', 30), t('Mix', 60), t('Master', 30)],
   },
   art: {
@@ -55,7 +58,7 @@ export function createTask(name, minutes, done = false) {
 }
 
 export function createGroup(state, name, tasks = []) {
-  return { id: uid(), name, color: nextColor(state), collapsed: false, tasks };
+  return { id: uid(), name, color: nextColor(state), collapsed: false, docUrl: '', tasks };
 }
 
 /**
@@ -80,7 +83,7 @@ export function sampleProject() {
   const s = emptyProject('music');
   s.sample = true;
   s.project.bufferPct = 20;
-  const group = (name, color, tasks) => ({ id: uid(), name, color, collapsed: false, tasks });
+  const group = (name, color, tasks) => ({ id: uid(), name, color, collapsed: false, docUrl: '', tasks });
   s.groups = [
     group('Opener', PALETTE[0], [
       createTask('Write lyrics', 60, true), createTask('Demo', 90, true), createTask('Record guitars', 60),
@@ -154,6 +157,7 @@ export function normalizeProject(raw) {
     name: String(g.name ?? 'Untitled'),
     color: typeof g.color === 'string' ? g.color : PALETTE[i % PALETTE.length],
     collapsed: !!g.collapsed,
+    docUrl: parseDocUrl(g.docUrl) || '', // re-checked here because it ends up in an href
     tasks: (Array.isArray(g.tasks) ? g.tasks : []).map(t => ({
       id: t.id || uid(),
       name: String(t.name ?? ''),

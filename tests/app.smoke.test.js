@@ -85,6 +85,32 @@ describe('app', () => {
     expect($$('.group')).toHaveLength(4);
   });
 
+  it('links a Google Doc to a song, refuses other links, and unlinks with undo', async () => {
+    const submit = value => {
+      $('.doc-url').value = value;
+      $('form.g-doc').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    };
+    const url = 'https://docs.google.com/document/d/abc_123/edit?tab=t.0';
+    const saved = () => JSON.parse(localStorage.getItem('dodate.v1')).projects[0].groups[0].docUrl;
+
+    expect($('.group .g-doc').textContent).toMatch('Link lyrics');
+    $('.group [data-act="editdoc"]').click();
+    expect(document.activeElement).toBe($('.doc-url'));
+    submit('https://example.com/lyrics');
+    expect($('.doc-url')).not.toBeNull();
+    expect(saved()).toBe('');
+
+    submit(url);
+    expect($('.doc-url')).toBeNull();
+    expect($('.group .doc-link').getAttribute('href')).toBe(url);
+    expect(saved()).toBe(url);
+
+    $('.group [data-act="unlinkdoc"]').click();
+    expect($('.doc-link')).toBeNull();
+    $('#toastUndo').click();
+    expect($('.group .doc-link').getAttribute('href')).toBe(url);
+  });
+
   it('rejects an invalid time edit', async () => {
     const dur = $('.task .t-dur');
     const original = dur.value;
