@@ -74,3 +74,24 @@
 .lightbox::backdrop { background: rgba(0, 0, 0, .78); }
 .lightbox img { display: block; max-width: 94vw; max-height: 94vh; border-radius: 10px; }
 .lightbox .btn { position: absolute; top: 10px; right: 10px; }
+
+/* ---------- strip of previews on each card ---------- */
+.g-ideas { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 4px 12px 8px 46px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.g-ideas[hidden], .group.collapsed .g-ideas { display: none; }
+.strip-img, .strip-chip, .strip-add {
+  flex: none; height: 48px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2);
+}
+.strip-img { width: 48px; padding: 0; overflow: hidden; cursor: zoom-in; }
+.strip-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.strip-img img[hidden] { display: none; }
+.strip-chip {
+  display: inline-flex; align-items: center; gap: 7px; max-width: 180px; padding: 0 12px;
+  font-size: 13px; font-weight: 550; color: var(--text); text-decoration: none;
+}
+.strip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip-audio { background: linear-gradient(to right, var(--accent-soft) var(--played, 0%), var(--surface-2) var(--played, 0%)); }
+.strip-icon { flex: none; width: 14px; font-size: 11px; color: var(--accent); }
+.strip-img:hover, .strip-chip:hover, .strip-add:hover { border-color: var(--faint); }
+.strip-add { width: 36px; padding: 0; background: transparent; border-style: dashed; color: var(--muted); font-size: 18px; }
+.g-ideas :focus-visible { outline-offset: -2px; }
+.group.dropping { outline: 2px dashed var(--accent); outline-offset: 2px; }

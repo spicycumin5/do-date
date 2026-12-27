@@ -28,7 +28,9 @@ function taskHTML(t) {
 
 function ideasHTML(g) {
   const n = ideas.get(g.id);
-  return n ? `<button class="doc-btn" data-act="ideas" aria-label="Show ideas for ${esc(g.name)}">${n} ${n === 1 ? 'idea' : 'ideas'}</button>` : '';
+  return n
+    ? `<button class="doc-btn" data-act="ideas" aria-label="Show ideas for ${esc(g.name)}">${n} ${n === 1 ? 'idea' : 'ideas'}</button>`
+    : `<button class="doc-btn" data-act="ideas" aria-label="Add an idea for ${esc(g.name)}">+ Add idea</button>`;
 }
 
 function docHTML(g) {
@@ -70,6 +72,7 @@ function groupHTML(g) {
       </header>
       <div class="g-bar"><span style="width:${pct.toFixed(1)}%"></span></div>
       ${docHTML(g)}
+      <div class="g-ideas" role="group" aria-label="Ideas for ${esc(g.name)}" hidden></div>
       <ul class="tasks">${ordered.map(taskHTML).join('')}</ul>
       <div class="quick-wrap">
         <input class="quick" data-gid="${g.id}" placeholder="Add a task… e.g. ${esc(example)}" aria-label="Add a task to ${esc(g.name)}" spellcheck="false">

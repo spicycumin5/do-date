@@ -121,6 +121,37 @@ describe('ideas board', () => {
     expect($$('.idea')).toHaveLength(4);
   });
 
+  it('shows a card\'s ideas in the task list, and plays, zooms and opens them from there', async () => {
+    $('[data-pane="tasks"]').click();
+    const [first, second] = $$('.group');
+    expect(first.querySelectorAll('.strip-chip')).toHaveLength(1);
+    expect(second.querySelector('.g-ideas').hidden).toBe(true);
+    expect(second.querySelector('[data-act="ideas"]').textContent).toBe('+ Add idea');
+
+    const e = new Event('drop', { bubbles: true, cancelable: true });
+    e.dataTransfer = { types: ['Files'], files: [new File(['x'], 'fog.png', { type: 'image/png' }), new File(['x'], 'snare.wav', { type: 'audio/wav' })], getData: () => '' };
+    second.querySelector('.task').dispatchEvent(e);
+    await flush();
+    const strip = () => $$('.group')[1].querySelector('.g-ideas');
+    expect(strip().hidden).toBe(false);
+    expect(strip().querySelector('.strip-img img').src).toMatch(/^blob:/);
+    expect(saved().slice(-2).map(i => i.groupId)).toEqual([second.dataset.gid, second.dataset.gid]);
+
+    strip().querySelector('.strip-audio').click();
+    await flush();
+    expect(strip().querySelector('.strip-audio').getAttribute('aria-label')).toBe('Pause snare');
+    strip().querySelector('.strip-audio').click();
+
+    strip().querySelector('.strip-add').click();
+    expect($('#ideaFilter').value).toBe(second.dataset.gid);
+    expect(document.activeElement).toBe($('#ideaUrl'));
+    $$('.idea [data-idea="delete"]').forEach(b => b.click());
+    $('#ideaFilter').value = '';
+    $('#ideaFilter').dispatchEvent(new Event('change', { bubbles: true }));
+    expect($$('.idea')).toHaveLength(4);
+    for (const id of [...db.keys()].slice(2)) db.delete(id);
+  });
+
   it('deletes with undo, keeping the file', async () => {
     const image = $('.is-image');
     image.querySelector('[data-idea="delete"]').click();

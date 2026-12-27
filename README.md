@@ -34,6 +34,7 @@ src/
     tank.js           animated SVG tank, tooltips, +/- markers
     list.js           cards (songs, pieces, chapters…), tasks, quick-add, drag to reorder
     ideas.js          ideas board: paste/drop images, sounds and links; notes; assign to a card
+    strip.js          previews of a card's ideas in the task list
     player.js         the one audio player the board shares
     projects.js       project switcher, new-project sheet, delete project
     overview.js       "All projects": totals, hours per weekday across projects, a card per project

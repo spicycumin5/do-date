@@ -1,9 +1,10 @@
 // The ideas board: images, sounds and links that inspired the project. Paste, drop, or pick files to add.
 // Tiles are updated in place, never rebuilt, so embedded players keep playing and notes keep focus.
 
-import { $, $$, esc } from './dom.js';
+import { $, $$, esc, scrollBehavior } from './dom.js';
 import { toast } from './toast.js';
 import { initPlayer, playerState, seek, setLoop, stop, togglePlay } from './player.js';
+import { loadStripImages, renderStripPlayers, renderStrips } from './strip.js';
 import { describeLink, parseLink } from '../lib/embeds.js';
 import { classifyFile, MAX_FILE_BYTES } from '../lib/files.js';
 import { addFile, fileUrl, onFilesArrived } from '../state/media.js';
@@ -25,15 +26,15 @@ const time = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2
 
 /* ---------- adding ---------- */
 
-function addIdeas(ideas) {
-  for (const i of ideas) state.ideas.push({ ...i, groupId: filter });
+function addIdeas(ideas, gid) {
+  for (const i of ideas) state.ideas.push({ ...i, groupId: gid });
   commit({ list: true });
 }
 
-function addLink(text) {
+function addLink(text, gid = filter) {
   const url = parseLink(text);
   if (!url) return false;
-  addIdeas([createIdea('link', { url, title: describeLink(url).label })]);
+  addIdeas([createIdea('link', { url, title: describeLink(url).label })], gid);
   return true;
 }
 
@@ -52,7 +53,7 @@ async function prepareImage(file) {
   return small && small.size < file.size ? small : file;
 }
 
-async function addFiles(files) {
+async function addFiles(files, gid = filter) {
   const projectId = state.id;
   const added = [];
   let problem = '';
@@ -75,16 +76,16 @@ async function addFiles(files) {
     }
   }
   if (added.length && state.id !== projectId) problem = 'You switched projects before that finished, so nothing was added.';
-  else if (added.length) addIdeas(added);
+  else if (added.length) addIdeas(added, gid);
   if (problem) toast(problem, null, 6000);
 }
 
 /** Takes whatever a paste or drop carries. Files win: a copied image usually comes with its page's HTML too. */
-function addFrom(data) {
+function addFrom(data, gid = filter) {
   const files = [...data.files];
-  if (files.length) { addFiles(files); return true; }
+  if (files.length) { addFiles(files, gid); return true; }
   const uri = data.getData('text/uri-list').split(/\r?\n/).find(l => l && !l.startsWith('#'));
-  return addLink(uri || data.getData('text/plain'));
+  return addLink(uri || data.getData('text/plain'), gid);
 }
 
 /* ---------- tiles ---------- */
@@ -188,6 +189,7 @@ function renderPlayers() {
     const idea = ideaOf(li);
     if (idea) patchPlayer(li.closest('.idea'), idea);
   }
+  renderStripPlayers();
 }
 
 /* ---------- board ---------- */
@@ -196,6 +198,12 @@ export function showPane(next, gid) {
   pane = next;
   if (gid !== undefined) filter = gid;
   renderIdeas();
+}
+
+/** Opens the board for one card, ready to add to it. */
+export function openBoard(gid) {
+  showPane('ideas', gid);
+  $('#ideaUrl').focus();
 }
 
 export function renderIdeas() {
@@ -218,7 +226,7 @@ export function renderIdeas() {
     b.setAttribute('aria-pressed', b.dataset.pane === pane);
   }
   $('#ideaCount').textContent = state.ideas.length || '';
-  if (!onIdeas) return;
+  if (!onIdeas) return renderStrips();
 
   const words = unitWords(state);
   $('#ideaFilterRow').hidden = !state.groups.length;
@@ -250,13 +258,13 @@ export function renderIdeas() {
 
 /* ---------- events ---------- */
 
-function zoom(li) {
-  const src = $('.idea-img img', li)?.src;
-  if (!src) return loadImage(li, ideaOf(li));
+async function zoom(idea) {
+  const src = await fileUrl(idea.fileId);
+  if (!src) return toast("This image isn't on this device yet.");
   const box = $('#lightbox');
   const img = $('img', box);
   img.src = src;
-  img.alt = ideaOf(li).title;
+  img.alt = idea.title;
   box.showModal();
 }
 
@@ -266,7 +274,7 @@ function onClick(e) {
   if (!idea) return;
   switch (btn.dataset.idea) {
     case 'zoom':
-      zoom(btn.closest('.idea'));
+      zoom(idea);
       break;
     case 'play':
       togglePlay(idea);
@@ -293,6 +301,25 @@ function onClick(e) {
   }
 }
 
+/** Clicks on the previews in the task list. */
+function onStripClick(e) {
+  const btn = e.target.closest('[data-strip]');
+  if (!btn) return;
+  const gid = btn.closest('.group').dataset.gid;
+  if (btn.dataset.strip === 'add') return openBoard(gid);
+  const idea = findIdea(btn.dataset.iid);
+  if (!idea) return;
+  if (btn.dataset.strip === 'zoom') zoom(idea);
+  else if (btn.dataset.strip === 'play') togglePlay(idea);
+  else {
+    if (describeLink(idea.url).shape !== 'pin') { stop(); openEmbeds.add(idea.id); }
+    showPane('ideas', gid);
+    const li = $$('#ideas .idea').find(x => x.dataset.iid === idea.id);
+    li.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
+    $('.idea-title', li).focus({ preventScroll: true });
+  }
+}
+
 function onInput(e) {
   const idea = ideaOf(e.target);
   if (!idea) return;
@@ -303,8 +330,9 @@ function onInput(e) {
   commit();
 }
 
-const boardActive = () => pane === 'ideas' && !$('#workspace').hidden
+const workspaceActive = () => !$('#workspace').hidden
   && !document.body.matches('.settings-open, .sheet-open') && !$('#lightbox').open;
+const boardActive = () => pane === 'ideas' && workspaceActive();
 const isTextField = el => el instanceof Element && el.matches('textarea, input:not([type="range"], [type="checkbox"], [type="file"])');
 
 function onPaste(e) {
@@ -315,22 +343,37 @@ function onPaste(e) {
   if (!addFrom(e.clipboardData)) toast('Paste an image, a sound file or a link.');
 }
 
+/** Drops land on the board, or on a card in the task list, which puts them in that card's ideas. */
 function initDrop() {
-  const takes = e => boardActive() && !!e.dataTransfer
-    && (e.dataTransfer.types.includes('Files') || (e.dataTransfer.types.includes('text/uri-list') && !isTextField(e.target)));
-  const mark = on => $('#ideaPane').classList.toggle('dropping', on);
+  let fromPage = false; // dragging something that's already on this page, such as a card being reordered
+  document.addEventListener('dragstart', () => { fromPage = true; });
+  document.addEventListener('dragend', () => { fromPage = false; });
+
+  const hasFiles = e => e.dataTransfer.types.includes('Files');
+  const takes = e => !fromPage && !!e.dataTransfer && workspaceActive()
+    && (hasFiles(e) || (e.dataTransfer.types.includes('text/uri-list') && !isTextField(e.target)));
+  const targetOf = e => (pane === 'ideas' ? $('#ideaPane') : e.target.closest?.('.group'));
+  const mark = el => {
+    for (const x of $$('.dropping')) if (x !== el) x.classList.remove('dropping');
+    el?.classList.add('dropping');
+  };
+
   document.addEventListener('dragover', e => {
     if (!takes(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-    mark(true);
+    const el = targetOf(e);
+    mark(el);
+    if (!el && !hasFiles(e)) return;
+    e.preventDefault(); // even off target: otherwise a missed file would open in place of the app
+    e.dataTransfer.dropEffect = el ? 'copy' : 'none';
   });
-  document.addEventListener('dragleave', e => { if (!e.relatedTarget) mark(false); });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget) mark(null); });
   document.addEventListener('drop', e => {
-    mark(false);
+    mark(null);
     if (!takes(e)) return;
+    const el = targetOf(e);
+    if (!el && !hasFiles(e)) return;
     e.preventDefault();
-    if (!addFrom(e.dataTransfer)) toast('Drop an image, a sound file or a link.');
+    if (el && !addFrom(e.dataTransfer, el.dataset.gid ?? filter)) toast('Drop an image, a sound file or a link.');
   });
 }
 
@@ -340,6 +383,7 @@ export function initIdeas() {
     for (const li of $$('#ideas .is-image')) {
       if ($('.idea-img img', li).hidden) loadImage(li, ideaOf(li));
     }
+    loadStripImages();
   });
 
   $('.pane-switch').addEventListener('click', e => {
@@ -363,6 +407,7 @@ export function initIdeas() {
 
   const list = $('#ideas');
   list.addEventListener('click', onClick);
+  $('#groups').addEventListener('click', onStripClick);
   list.addEventListener('input', onInput);
   list.addEventListener('change', e => {
     const idea = e.target.matches('.idea-card') && ideaOf(e.target);
