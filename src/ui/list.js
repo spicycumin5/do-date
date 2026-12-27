@@ -4,7 +4,7 @@ import { $, $$, esc, scrollBehavior } from './dom.js';
 import { toast } from './toast.js';
 import { fmt, parseDuration, parseQuick } from '../lib/duration.js';
 import { parseDocUrl } from '../lib/gdoc.js';
-import { PALETTE, createGroup, createTask, groupTotals, unitWords, kindOf } from '../state/model.js';
+import { PALETTE, createGroup, createTask, groupTotals, ideaCounts, unitWords, kindOf } from '../state/model.js';
 import { state, commit, snapshot, logEvent, findTask, findGroup } from '../state/store.js';
 
 const groupsEl = () => $('#groups');
@@ -12,6 +12,8 @@ let planned = new Set(); // task ids in the current work session
 let words = { one: 'song', One: 'Song', many: 'songs', Many: 'Songs' };
 let example = 'record vocals 30m';
 let docWord = 'lyrics'; // what a card's linked Google Doc is called
+let ideas = new Map(); // card id → how many ideas it has
+let showIdeas = () => {};
 let editingDoc = null; // id of the card whose doc link is being edited
 
 function taskHTML(t) {
@@ -24,6 +26,11 @@ function taskHTML(t) {
     </li>`;
 }
 
+function ideasHTML(g) {
+  const n = ideas.get(g.id);
+  return n ? `<button class="doc-btn" data-act="ideas" aria-label="Show ideas for ${esc(g.name)}">${n} ${n === 1 ? 'idea' : 'ideas'}</button>` : '';
+}
+
 function docHTML(g) {
   if (editingDoc === g.id) {
     return `
@@ -34,13 +41,14 @@ function docHTML(g) {
       </form>`;
   }
   if (!g.docUrl) {
-    return `<div class="g-doc unlinked"><button class="doc-btn" data-act="editdoc" aria-label="Link ${docWord} for ${esc(g.name)}">+ Link ${docWord}</button></div>`;
+    return `<div class="g-doc unlinked"><button class="doc-btn" data-act="editdoc" aria-label="Link ${docWord} for ${esc(g.name)}">+ Link ${docWord}</button>${ideasHTML(g)}</div>`;
   }
   return `
     <div class="g-doc">
       <a class="doc-link" href="${esc(g.docUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${docWord} for ${esc(g.name)} in a new tab">Open ${docWord} <span aria-hidden="true">↗</span></a>
       <button class="doc-btn" data-act="editdoc" aria-label="Change ${docWord} link for ${esc(g.name)}">Change</button>
       <button class="doc-btn" data-act="unlinkdoc" aria-label="Unlink ${docWord} from ${esc(g.name)}">Unlink</button>
+      ${ideasHTML(g)}
     </div>`;
 }
 
@@ -73,6 +81,7 @@ export function renderList(s, focusQuick) {
   const el = groupsEl();
   planned = new Set(s.session?.taskIds);
   words = unitWords(s);
+  ideas = ideaCounts(s);
   example = kindOf(s).example;
   docWord = kindOf(s).doc || 'doc';
   el.innerHTML = s.groups.length
@@ -171,6 +180,9 @@ function onClick(e) {
     case 'color':
       g.color = PALETTE[(PALETTE.indexOf(g.color) + 1) % PALETTE.length];
       commit({ list: true });
+      break;
+    case 'ideas':
+      showIdeas(g.id);
       break;
     case 'editdoc':
       editDoc(g.id);
@@ -324,8 +336,12 @@ function initDrag(root) {
   root.addEventListener('dragend', endDrag);
 }
 
-/** `onHoverTask(tid | null)` lets the tank highlight the slice for the hovered row. */
-export function initList({ onHoverTask }) {
+/**
+ * `onHoverTask(tid | null)` lets the tank highlight the slice for the hovered row.
+ * `onShowIdeas(gid)` opens the ideas board for one card.
+ */
+export function initList({ onHoverTask, onShowIdeas }) {
+  showIdeas = onShowIdeas;
   const root = groupsEl();
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);

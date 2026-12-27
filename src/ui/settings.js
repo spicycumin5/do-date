@@ -4,6 +4,7 @@ import { $, $$ } from './dom.js';
 import { toast } from './toast.js';
 import { initTheme } from './theme.js';
 import { fmt, parseQuick } from '../lib/duration.js';
+import { exportFiles, importFiles } from '../state/media.js';
 import { normalizeWorkspace, unitWords } from '../state/model.js';
 import { workspace, state, commit, replaceWorkspace, snapshot } from '../state/store.js';
 
@@ -43,11 +44,13 @@ export function renderSettings(s) {
   if (document.activeElement !== $('#unitName')) $('#unitName').value = s.project.unit;
   $('#templateTitle').textContent = `${w.One} template`;
   $('#templateHelp').textContent = `One task per line with its time. "+ ${w.One} from template" adds a new ${w.one} with these tasks.`;
-  $('#freshHelp').textContent = `Removes every ${w.one} and task in this project. Your settings and template stay.`;
+  $('#freshHelp').textContent = `Removes every ${w.one} and task in this project. Your settings, template and ideas stay.`;
 }
 
-function exportJSON() {
-  const blob = new Blob([JSON.stringify(workspace, null, 2)], { type: 'application/json' });
+async function exportJSON() {
+  const { files, missing } = await exportFiles(workspace);
+  if (missing) toast(`Exported, but ${missing} idea ${missing === 1 ? "file isn't" : "files aren't"} on this device and couldn't be included.`, null, 7000);
+  const blob = new Blob([JSON.stringify({ ...workspace, files }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `do-date-${new Date().toISOString().slice(0, 10)}.json`;
@@ -59,8 +62,10 @@ function exportJSON() {
 
 async function importJSON(file) {
   try {
-    const w = normalizeWorkspace(JSON.parse(await file.text()));
+    const raw = JSON.parse(await file.text());
+    const w = normalizeWorkspace(raw);
     if (!w) throw new Error('not a Do Date export');
+    await importFiles(raw.files, w);
     const snap = snapshot();
     replaceWorkspace(w);
     closeDrawer();
