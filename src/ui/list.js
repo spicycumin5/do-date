@@ -4,7 +4,7 @@ import { $, $$, esc, scrollBehavior } from './dom.js';
 import { toast } from './toast.js';
 import { fmt, parseDuration, parseQuick } from '../lib/duration.js';
 import { parseDocUrl } from '../lib/gdoc.js';
-import { PALETTE, createGroup, createTask, groupTotals, ideaCounts, unitWords, kindOf } from '../state/model.js';
+import { PALETTE, createGroup, createTask, groupTotals, unitWords, kindOf } from '../state/model.js';
 import { state, commit, snapshot, logEvent, findTask, findGroup } from '../state/store.js';
 
 const groupsEl = () => $('#groups');
@@ -12,8 +12,7 @@ let planned = new Set(); // task ids in the current work session
 let words = { one: 'song', One: 'Song', many: 'songs', Many: 'Songs' };
 let example = 'record vocals 30m';
 let docWord = 'lyrics'; // what a card's linked Google Doc is called
-let ideas = new Map(); // card id → how many ideas it has
-let showIdeas = () => {};
+let toggleIdeas = () => {};
 let editingDoc = null; // id of the card whose doc link is being edited
 
 function taskHTML(t) {
@@ -26,12 +25,8 @@ function taskHTML(t) {
     </li>`;
 }
 
-function ideasHTML(g) {
-  const n = ideas.get(g.id);
-  return n
-    ? `<button class="doc-btn" data-act="ideas" aria-label="Show ideas for ${esc(g.name)}">${n} ${n === 1 ? 'idea' : 'ideas'}</button>`
-    : `<button class="doc-btn" data-act="ideas" aria-label="Add an idea for ${esc(g.name)}">+ Add idea</button>`;
-}
+/** Opens and closes the card's ideas board. ideas.js gives it its text. */
+const IDEAS_TOGGLE = '<button class="ideas-toggle" data-act="ideas"></button>';
 
 function docHTML(g) {
   if (editingDoc === g.id) {
@@ -43,14 +38,14 @@ function docHTML(g) {
       </form>`;
   }
   if (!g.docUrl) {
-    return `<div class="g-doc unlinked"><button class="doc-btn" data-act="editdoc" aria-label="Link ${docWord} for ${esc(g.name)}">+ Link ${docWord}</button>${ideasHTML(g)}</div>`;
+    return `<div class="g-doc unlinked"><button class="doc-btn" data-act="editdoc" aria-label="Link ${docWord} for ${esc(g.name)}">+ Link ${docWord}</button>${IDEAS_TOGGLE}</div>`;
   }
   return `
     <div class="g-doc">
       <a class="doc-link" href="${esc(g.docUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${docWord} for ${esc(g.name)} in a new tab">Open ${docWord} <span aria-hidden="true">↗</span></a>
       <button class="doc-btn" data-act="editdoc" aria-label="Change ${docWord} link for ${esc(g.name)}">Change</button>
       <button class="doc-btn" data-act="unlinkdoc" aria-label="Unlink ${docWord} from ${esc(g.name)}">Unlink</button>
-      ${ideasHTML(g)}
+      ${IDEAS_TOGGLE}
     </div>`;
 }
 
@@ -73,6 +68,7 @@ function groupHTML(g) {
       <div class="g-bar"><span style="width:${pct.toFixed(1)}%"></span></div>
       ${docHTML(g)}
       <div class="g-ideas" role="group" aria-label="Ideas for ${esc(g.name)}" hidden></div>
+      <section class="g-board" aria-label="Ideas board for ${esc(g.name)}" hidden></section>
       <ul class="tasks">${ordered.map(taskHTML).join('')}</ul>
       <div class="quick-wrap">
         <input class="quick" data-gid="${g.id}" placeholder="Add a task… e.g. ${esc(example)}" aria-label="Add a task to ${esc(g.name)}" spellcheck="false">
@@ -80,16 +76,44 @@ function groupHTML(g) {
     </article>`;
 }
 
+/** Parts of a card that ideas.js fills. They stay put when the card is redrawn, so a playing video isn't restarted. */
+const isIdeasPart = el => el.matches('.g-ideas, .g-board');
+
+/** Redraws the cards, reusing the element of each card that's already there. */
+function renderCards(el, groups) {
+  const old = new Map($$('.group', el).map(c => [c.dataset.gid, c]));
+  const fresh = document.createElement('div');
+  fresh.innerHTML = groups.map(groupHTML).join('');
+  const cards = [...fresh.children].map(next => {
+    const card = old.get(next.dataset.gid);
+    if (!card) return next;
+    old.delete(next.dataset.gid);
+    card.className = next.className;
+    card.style.cssText = next.style.cssText;
+    // Both have the same parts in the same order.
+    const parts = [...next.children];
+    [...card.children].forEach((part, i) => {
+      if (isIdeasPart(part)) part.setAttribute('aria-label', parts[i].getAttribute('aria-label'));
+      else part.replaceWith(parts[i]);
+    });
+    return card;
+  });
+  for (const child of [...el.children]) if (!cards.includes(child)) child.remove();
+  let at = el.firstElementChild;
+  for (const card of cards) {
+    if (card === at) at = at.nextElementSibling;
+    else el.insertBefore(card, at);
+  }
+}
+
 export function renderList(s, focusQuick) {
   const el = groupsEl();
   planned = new Set(s.session?.taskIds);
   words = unitWords(s);
-  ideas = ideaCounts(s);
   example = kindOf(s).example;
   docWord = kindOf(s).doc || 'doc';
-  el.innerHTML = s.groups.length
-    ? s.groups.map(groupHTML).join('')
-    : `<div class="empty"><h3>No ${esc(words.many)} yet</h3>Add a ${esc(words.one)}, then list everything it still needs, with a time for each.</div>`;
+  if (s.groups.length) renderCards(el, s.groups);
+  else el.innerHTML = `<div class="empty"><h3>No ${esc(words.many)} yet</h3>Add a ${esc(words.one)}, then list everything it still needs, with a time for each.</div>`;
   renderVocab(s);
   $('#sampleBanner').hidden = !s.sample;
   if (focusQuick) el.querySelector(`.quick[data-gid="${focusQuick}"]`)?.focus();
@@ -184,9 +208,15 @@ function onClick(e) {
       g.color = PALETTE[(PALETTE.indexOf(g.color) + 1) % PALETTE.length];
       commit({ list: true });
       break;
-    case 'ideas':
-      showIdeas(g.id);
+    case 'ideas': {
+      const wasCollapsed = g.collapsed;
+      if (wasCollapsed) {
+        g.collapsed = false;
+        commit({ list: true });
+      }
+      toggleIdeas(g.id, wasCollapsed || undefined);
       break;
+    }
     case 'editdoc':
       editDoc(g.id);
       break;
@@ -306,8 +336,8 @@ function initDrag(root) {
     if (h) h.closest('.group').draggable = true;
   });
   root.addEventListener('dragstart', e => {
-    const card = e.target.closest('.group');
-    if (!card) return;
+    const card = e.target.closest?.('.group');
+    if (!card || e.target !== card) return; // a link or image inside the card
     dragGid = card.dataset.gid;
     card.classList.add('dragging');
     e.dataTransfer.effectAllowed = 'move';
@@ -341,10 +371,10 @@ function initDrag(root) {
 
 /**
  * `onHoverTask(tid | null)` lets the tank highlight the slice for the hovered row.
- * `onShowIdeas(gid)` opens the ideas board for one card.
+ * `onToggleIdeas(gid, open?)` opens or closes the ideas board inside a card.
  */
-export function initList({ onHoverTask, onShowIdeas }) {
-  showIdeas = onShowIdeas;
+export function initList({ onHoverTask, onToggleIdeas }) {
+  toggleIdeas = onToggleIdeas;
   const root = groupsEl();
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);

@@ -23,6 +23,7 @@ src/
     duration.js       parse/format "30m", "1h30", "record vocals + 45 minutes"
     gdoc.js           recognizes Google Docs / Drive links
     embeds.js         recognizes links for ideas; player addresses for Instagram, Pinterest, YouTube, Spotify
+    canvas.js         geometry for the freeform ideas boards
     files.js          idea files: accepted types, size limits, splitting for sync, clean-up rules
     schedule.js       finish-date projection from hours/day and work days
   state/
@@ -33,7 +34,8 @@ src/
   ui/                 one module per area of the page
     tank.js           animated SVG tank, tooltips, +/- markers
     list.js           cards (songs, pieces, chapters…), tasks, quick-add, drag to reorder
-    ideas.js          ideas board: paste/drop images, sounds and links; notes; assign to a card
+    ideas.js          ideas boards (one inside each card, plus a pane with all of them): paste/drop images, sounds, links; notes
+    arrange.js        dragging idea tiles around their canvas and between cards, and resizing
     strip.js          previews of a card's ideas in the task list
     player.js         the one audio player the board shares
     projects.js       project switcher, new-project sheet, delete project
@@ -49,7 +51,7 @@ src/
 tests/                Vitest; app.smoke.test.js boots the real page in jsdom
 ```
 
-Saved data is a workspace: `{ version: 2, activeId, projects: [...] }`. Each project has the version-1 shape (`project`, `groups`, `template`, `log`, `session`, `sessions`) plus an `id`; `project.kind` (music / art / writing / other) picks starting defaults and `project.unit` is what one card is called. Each card can hold a `docUrl`, a link to its Google Doc (lyrics, for a song); only the link is stored. `ideas` holds the inspiration board: each is an `image` or `audio` (with a `fileId`) or a `link` (with a `url`), plus a title, a note and an optional `groupId`. Exports add a `files` map with the ideas' files as base64. Version-1 saves and exports load as a one-project workspace. Only one work session runs at a time across projects.
+Saved data is a workspace: `{ version: 2, activeId, projects: [...] }`. Each project has the version-1 shape (`project`, `groups`, `template`, `log`, `session`, `sessions`) plus an `id`; `project.kind` (music / art / writing / other) picks starting defaults and `project.unit` is what one card is called. Each card can hold a `docUrl`, a link to its Google Doc (lyrics, for a song); only the link is stored. `ideas` holds the inspiration board: each is an `image` or `audio` (with a `fileId`) or a `link` (with a `url`), plus a title, a note, an optional `groupId`, and its place on its card's board (`spot`) and on the board of all ideas (`spotAll`). Exports add a `files` map with the ideas' files as base64. Version-1 saves and exports load as a one-project workspace. Only one work session runs at a time across projects.
 
 Data flow: UI handlers mutate `state` (the active project) from `store.js`, then call `commit(opts)`. That saves to localStorage and notifies `main.js`, which re-renders stats and the tank (and the list/settings when `opts` asks for it).
 

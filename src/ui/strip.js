@@ -5,13 +5,13 @@ import { $, $$, esc } from './dom.js';
 import { playerState } from './player.js';
 import { describeLink } from '../lib/embeds.js';
 import { fileUrl } from '../state/media.js';
+import { ideaName } from '../state/model.js';
 import { state } from '../state/store.js';
 
-const drawn = new WeakMap();  // strip element → the HTML it was last given
-const scrolled = new Map();   // card id → how far its strip is scrolled, kept when the list is rebuilt
+const drawn = new WeakMap(); // strip element → the HTML it was last given
 
 function itemHTML(idea) {
-  const name = esc(idea.title || 'Untitled');
+  const name = esc(ideaName(idea));
   const id = `data-iid="${esc(idea.id)}"`;
   if (idea.kind === 'image') {
     return `<button class="strip-img" data-strip="zoom" ${id} data-file="${esc(idea.fileId)}" aria-label="View ${name}" title="${name}"><img alt="" draggable="false" hidden></button>`;
@@ -48,19 +48,17 @@ export function renderStripPlayers() {
   }
 }
 
-/** Fills every card's strip, newest idea first. Strips that haven't changed are left alone. */
-export function renderStrips() {
+/** Fills each card's strip, newest idea first, unless `isOpen(gid)`: then its full board shows instead. */
+export function renderStrips(isOpen) {
   for (const el of $$('.g-ideas')) {
     const gid = el.closest('.group').dataset.gid;
     const items = state.ideas.filter(i => i.groupId === gid).reverse();
     const html = items.length
       ? items.map(itemHTML).join('') + '<button class="strip-add" data-strip="add" aria-label="Add an idea" title="Add an idea">+</button>' : '';
+    el.hidden = !html || isOpen(gid);
     if (drawn.get(el) === html) continue;
     drawn.set(el, html);
     el.innerHTML = html;
-    el.hidden = !html;
-    el.scrollLeft = scrolled.get(gid) || 0;
-    el.onscroll = () => scrolled.set(gid, el.scrollLeft);
   }
   loadStripImages();
   renderStripPlayers();

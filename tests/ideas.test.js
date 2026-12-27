@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { describeLink, parseLink } from '../src/lib/embeds.js';
 import { classifyFile, fromBase64, splitBytes, sweepPlan, toBase64, usedFileIds, ORPHAN_MS } from '../src/lib/files.js';
+import { clampSpot, freeSpot, normalizeSpot } from '../src/lib/canvas.js';
 import { createGroup, createIdea, emptyProject, ideaCounts, normalizeProject } from '../src/state/model.js';
 
 describe('parseLink', () => {
@@ -64,6 +65,12 @@ describe('ideas in the model', () => {
     delete old.ideas;
     expect(normalizeProject(old).ideas).toEqual([]);
   });
+  it('drops titles that were filled in automatically, but keeps chosen ones', () => {
+    const p = emptyProject();
+    const url = 'https://www.pinterest.com/pin/123456/';
+    p.ideas = [createIdea('link', { url, title: 'Pinterest pin' }), createIdea('link', { url, title: 'Cover mood' }), createIdea('image', { fileId: 'a', title: 'Pasted image' })];
+    expect(normalizeProject(p).ideas.map(i => i.title)).toEqual(['', 'Cover mood', '']);
+  });
   it('keeps valid ideas and drops unsafe or broken ones', () => {
     const p = emptyProject();
     const g = createGroup(p, 'Opener');
@@ -76,5 +83,22 @@ describe('ideas in the model', () => {
     expect(n.ideas).toEqual([img, { ...link, groupId: '' }]);
     expect(ideaCounts(n).get(g.id)).toBe(1);
     expect([...usedFileIds({ projects: [n] })]).toEqual(['abc123']);
+  });
+});
+
+describe('canvas', () => {
+  it('keeps tiles on the board', () => {
+    expect(clampSpot({ x: 900, y: -5, w: 300, z: 2 })).toEqual({ x: 700, y: 0, w: 300, z: 2 });
+    expect(clampSpot({ x: 10, y: 10, w: 5000 })).toEqual({ x: 0, y: 10, w: 1000, z: 0 });
+    expect(clampSpot({ x: 0, y: 0, w: 10 }, 120).w).toBe(120);
+  });
+  it('resets broken spots', () => {
+    for (const bad of [null, 'x', {}, { x: 1, y: 2 }, { x: NaN, y: 0, w: 100 }, { x: '1', y: 0, w: 100 }]) expect(normalizeSpot(bad)).toBeNull();
+    expect(normalizeSpot({ x: 1, y: 2, w: 300, z: 'top', h: 1.5 })).toEqual({ x: 1, y: 2, w: 300, z: 0, h: 1.5 });
+  });
+  it('finds the first gap, or goes below everything', () => {
+    expect(freeSpot([], 300, 200)).toEqual({ x: 0, y: 0 });
+    expect(freeSpot([{ x: 0, y: 0, w: 300, h: 200 }], 300, 200)).toEqual({ x: 340, y: 0 });
+    expect(freeSpot([{ x: 0, y: 0, w: 1000, h: 200 }], 300, 200).y).toBeGreaterThanOrEqual(224);
   });
 });

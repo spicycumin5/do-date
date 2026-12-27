@@ -1,7 +1,8 @@
 // Pure data model: shapes, defaults, validation and derived totals. No DOM, no storage.
 
 import { parseDocUrl } from '../lib/gdoc.js';
-import { parseLink } from '../lib/embeds.js';
+import { normalizeSpot } from '../lib/canvas.js';
+import { describeLink, parseLink } from '../lib/embeds.js';
 
 export const PALETTE = ['#e8845c', '#e9b949', '#7fb77e', '#5fa8b8', '#8a8fe0', '#c97bb5', '#d9615f', '#a3a35a'];
 
@@ -64,11 +65,17 @@ export function createGroup(state, name, tasks = []) {
 
 /**
  * Something that inspired the project: an 'image' or 'audio' (its file is `fileId`, see media.js) or a 'link' (`url`).
+ * `spot` is where it sits on its card's board and `spotAll` on the board with every idea (see lib/canvas.js);
+ * null means the board will find it a place.
  * `groupId` is the card it's for, or '' for the whole project. It may name a deleted card; treat that as ''.
  */
 export function createIdea(kind, fields = {}) {
-  return { id: uid(), kind, title: '', note: '', url: '', fileId: '', groupId: '', loop: false, createdAt: Date.now(), ...fields };
+  return { id: uid(), kind, title: '', note: '', url: '', fileId: '', groupId: '', loop: false, spot: null, spotAll: null, createdAt: Date.now(), ...fields };
 }
+
+/** What to call an idea where it needs a name: its title, else the start of its note, else what it is. */
+export const ideaName = i => i.title.trim() || i.note.trim().split('\n')[0]
+  || (i.kind === 'link' ? describeLink(i.url).site : i.kind === 'image' ? 'Image' : 'Sound');
 
 /** How many ideas belong to each card: Map of group id → count. */
 export function ideaCounts(state) {
@@ -206,14 +213,18 @@ function normalizeIdeas(raw, groups) {
     const url = link ? parseLink(i.url) : ''; // re-checked here because it ends up in an href
     const fileId = !link && typeof i.fileId === 'string' && /^\w{1,64}$/.test(i.fileId) ? i.fileId : ''; // names a Firestore document
     if (link ? !url : !(fileId && (i.kind === 'image' || i.kind === 'audio'))) return null;
+    // Early versions titled ideas automatically ("Pinterest pin"); only titles someone chose are worth showing.
+    const auto = link ? describeLink(url).label : i.kind === 'image' ? 'Pasted image' : null;
     const id = typeof i.id === 'string' && i.id && !seen.has(i.id) ? i.id : uid();
     seen.add(id);
     return {
       id, kind: i.kind, url, fileId,
-      title: String(i.title ?? ''),
+      title: i.title === auto ? '' : String(i.title ?? ''),
       note: String(i.note ?? ''),
       groupId: gids.has(i.groupId) ? i.groupId : '',
       loop: !!i.loop,
+      spot: normalizeSpot(i.spot),
+      spotAll: normalizeSpot(i.spotAll),
       createdAt: Number.isFinite(i.createdAt) ? i.createdAt : Date.now(),
     };
   }).filter(Boolean);

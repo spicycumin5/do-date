@@ -86,6 +86,7 @@
         <button class="cal-view on" data-pane="tasks" aria-pressed="true">Tasks</button>
         <button class="cal-view" data-pane="ideas" aria-pressed="false">Ideas <span id="ideaCount"></span></button>
       </div>
+      <input type="file" id="ideaFiles" accept="image/*,audio/*,.aif,.aiff,.flac" multiple hidden>
       <div id="taskPane">
       <div class="banner" id="sampleBanner" hidden>
         <span>This is a sample album so you can see how it works. Play around, then start your own.</span>
@@ -100,11 +101,10 @@
       <p class="hint" id="listHint"></p>
       </div>
       <div id="ideaPane" hidden>
-        <form class="idea-add" id="ideaAdd">
-          <input class="text-input" id="ideaUrl" placeholder="Paste a link" aria-label="Link to add" inputmode="url" autocomplete="off" spellcheck="false">
+        <form class="idea-add">
+          <input class="text-input idea-url" placeholder="Paste a link" aria-label="Link to add" inputmode="url" autocomplete="off" spellcheck="false">
           <button class="btn" type="submit">Add link</button>
-          <button class="btn" type="button" id="ideaPick">Choose files</button>
-          <input type="file" id="ideaFiles" accept="image/*,audio/*,.aif,.aiff,.flac" multiple hidden>
+          <button class="btn" type="button" data-idea-pick>Choose files</button>
         </form>
         <label class="idea-filter" id="ideaFilterRow">Show <select id="ideaFilter"></select></label>
         <ul class="ideas" id="ideas"></ul>

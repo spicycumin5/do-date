@@ -55,7 +55,8 @@ describe('ideas board', () => {
   it('adds a pasted image and a sound, and refuses other files', async () => {
     paste({ files: [new File(['x'], 'image.png', { type: 'image/png' })] });
     await flush();
-    expect($('.idea-title').value).toBe('Pasted image');
+    expect($('.idea-title').hidden).toBe(true);
+    expect($('.idea-note').hidden).toBe(true);
     expect($('.idea-img img').src).toMatch(/^blob:/);
 
     paste({ files: [new File(['x'], 'kick.wav', { type: '' }), new File(['x'], 'a.pdf', { type: 'application/pdf' })] });
@@ -100,12 +101,14 @@ describe('ideas board', () => {
   });
 
   it('leaves text pasted into a note alone', () => {
+    $('.idea [data-idea="note"]').click();
+    expect(document.activeElement).toBe($('.idea-note'));
     const e = paste({ text: 'https://example.com' }, $('.idea-note'));
     expect(e.defaultPrevented).toBe(false);
     expect($$('.idea')).toHaveLength(4);
   });
 
-  it('assigns an idea to a song and opens the board from its card', () => {
+  it('assigns an idea to a song and opens the board inside its card', () => {
     const sel = $('.idea-card');
     sel.value = $('.group').dataset.gid;
     sel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -113,11 +116,15 @@ describe('ideas board', () => {
     const chip = $('.group [data-act="ideas"]');
     expect(chip.textContent).toBe('1 idea');
     chip.click();
-    expect($('#ideaPane').hidden).toBe(false);
-    expect($$('.idea')).toHaveLength(1);
-    const all = $('#ideaFilter');
-    all.value = '';
-    all.dispatchEvent(new Event('change', { bubbles: true }));
+    expect($('#taskPane').hidden).toBe(false); // opens in the card, not on the Ideas pane
+    expect($$('.group .g-board .idea')).toHaveLength(1);
+    expect($('.group [data-act="ideas"]').getAttribute('aria-expanded')).toBe('true');
+    expect($('.group .g-ideas').hidden).toBe(true);
+    expect($('.group [data-act="ideas"]').textContent).toBe('Hide ideas');
+    $('.group [data-board-hide]').click();
+    expect($('.group .g-board').hidden).toBe(true);
+    expect($('.group .g-ideas').hidden).toBe(false);
+    $('[data-pane="ideas"]').click();
     expect($$('.idea')).toHaveLength(4);
   });
 
@@ -143,13 +150,44 @@ describe('ideas board', () => {
     strip().querySelector('.strip-audio').click();
 
     strip().querySelector('.strip-add').click();
-    expect($('#ideaFilter').value).toBe(second.dataset.gid);
-    expect(document.activeElement).toBe($('#ideaUrl'));
-    $$('.idea [data-idea="delete"]').forEach(b => b.click());
-    $('#ideaFilter').value = '';
-    $('#ideaFilter').dispatchEvent(new Event('change', { bubbles: true }));
+    const board = second.querySelector('.g-board');
+    expect(document.activeElement).toBe(board.querySelector('.idea-url'));
+    expect(board.querySelectorAll('.idea')).toHaveLength(2);
+
+    // A paste goes to the open board, and its player survives edits elsewhere in the list.
+    paste({ text: 'https://youtu.be/dQw4w9WgXcQ' });
+    expect(saved().at(-1).groupId).toBe(second.dataset.gid);
+    board.querySelector('.idea-face').click();
+    const frame = board.querySelector('iframe');
+    const box = second.querySelector('.task:not(.done) input[type=checkbox]');
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    expect($$('.group')[1].querySelector('iframe')).toBe(frame);
+
+    // Collapsing the card takes the player away; expanding brings the board back.
+    second.querySelector('[data-act="collapse"]').click();
+    expect($('iframe')).toBeNull();
+    second.querySelector('[data-act="collapse"]').click();
+    expect(board.querySelectorAll('.idea')).toHaveLength(3);
+
+    board.querySelectorAll('[data-idea="delete"]').forEach(b => b.click());
+    $('[data-pane="ideas"]').click();
     expect($$('.idea')).toHaveLength(4);
     for (const id of [...db.keys()].slice(2)) db.delete(id);
+  });
+
+  it('places new tiles, and moves and resizes them with the arrow keys', async () => {
+    await flush();
+    const tile = $('#ideas .is-link');
+    const get = () => saved().find(i => i.id === tile.dataset.iid);
+    const before = get().spotAll;
+    expect(before.w).toBeGreaterThan(0);
+    const press = (sel, key) => tile.querySelector(sel).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    press('.idea-grip', 'ArrowDown');
+    expect(get().spotAll).toEqual({ ...before, y: before.y + 20 });
+    press('.idea-resize', 'ArrowLeft');
+    expect(get().spotAll.w).toBe(before.w - 20);
+    expect(tile.style.getPropertyValue('--w')).toBe(String(before.w - 20));
   });
 
   it('deletes with undo, keeping the file', async () => {

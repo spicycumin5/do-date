@@ -22,13 +22,13 @@ import { initSession, renderSession } from './ui/session.js';
 import { initProjects, renderProjects, openSheet as openNewProject } from './ui/projects.js';
 import { initOverview } from './ui/overview.js';
 import { initCalendar, renderCalendar } from './ui/calendar.js';
-import { initIdeas, openBoard, renderIdeas, showPane } from './ui/ideas.js';
+import { initIdeas, renderIdeas, showPane, toggleBoard } from './ui/ideas.js';
 
 const openTask = tid => { showPane('tasks'); revealTask(tid); };
 
 initToast();
 initSettings();
-initList({ onHoverTask: highlightTask, onShowIdeas: openBoard });
+initList({ onHoverTask: highlightTask, onToggleIdeas: toggleBoard });
 initTank({ onSelectTask: openTask });
 initSession();
 initProjects();
