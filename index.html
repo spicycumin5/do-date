@@ -82,6 +82,12 @@
     </section>
 
     <section class="list-col" id="listCol" aria-label="Tasks">
+      <div class="cal-views pane-switch" role="group" aria-label="Show">
+        <button class="cal-view on" data-pane="tasks" aria-pressed="true">Tasks</button>
+        <button class="cal-view" data-pane="ideas" aria-pressed="false">Ideas <span id="ideaCount"></span></button>
+      </div>
+      <input type="file" id="ideaFiles" accept="image/*,audio/*,.aif,.aiff,.flac" multiple hidden>
+      <div id="taskPane">
       <div class="banner" id="sampleBanner" hidden>
         <span>This is a sample album so you can see how it works. Play around, then start your own.</span>
         <button class="btn primary" data-act="fresh">Start fresh</button>
@@ -93,6 +99,17 @@
         <button class="btn" id="addGroup">+ Empty song</button>
       </div>
       <p class="hint" id="listHint"></p>
+      </div>
+      <div id="ideaPane" hidden>
+        <form class="idea-add">
+          <input class="text-input idea-url" placeholder="Paste a link" aria-label="Link to add" inputmode="url" autocomplete="off" spellcheck="false">
+          <button class="btn" type="submit">Add link</button>
+          <button class="btn" type="button" data-idea-pick>Choose files</button>
+        </form>
+        <label class="idea-filter" id="ideaFilterRow">Show <select id="ideaFilter"></select></label>
+        <ul class="ideas" id="ideas"></ul>
+        <div class="empty" id="ideasEmpty"></div>
+      </div>
     </section>
 
     <section class="cal-col" id="calendar" aria-label="Suggested schedule"></section>
@@ -158,7 +175,7 @@
 
   <div class="section">
     <h3>Start over</h3>
-    <p id="freshHelp">Removes every task in this project. Your settings and template stay.</p>
+    <p id="freshHelp">Removes every task in this project. Your settings, template and ideas stay.</p>
     <div class="btn-row">
       <button class="btn danger" data-act="fresh">Clear this project</button>
       <button class="btn danger" id="deleteProject">Delete this project</button>
@@ -173,6 +190,8 @@
 <div class="sheet-wrap" id="projectSheet" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="projectSheetTitle" id="projectSheetBody"></div>
 </div>
+
+<dialog class="lightbox" id="lightbox" aria-label="Image"><img alt=""><button class="btn">Close</button></dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite">
   <span id="toastMsg"></span>

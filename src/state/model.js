@@ -1,6 +1,8 @@
 // Pure data model: shapes, defaults, validation and derived totals. No DOM, no storage.
 
 import { parseDocUrl } from '../lib/gdoc.js';
+import { normalizeSpot } from '../lib/canvas.js';
+import { describeLink, parseLink } from '../lib/embeds.js';
 
 export const PALETTE = ['#e8845c', '#e9b949', '#7fb77e', '#5fa8b8', '#8a8fe0', '#c97bb5', '#d9615f', '#a3a35a'];
 
@@ -62,6 +64,27 @@ export function createGroup(state, name, tasks = []) {
 }
 
 /**
+ * Something that inspired the project: an 'image' or 'audio' (its file is `fileId`, see media.js) or a 'link' (`url`).
+ * `spot` is where it sits on its card's board and `spotAll` on the board with every idea (see lib/canvas.js);
+ * null means the board will find it a place.
+ * `groupId` is the card it's for, or '' for the whole project. It may name a deleted card; treat that as ''.
+ */
+export function createIdea(kind, fields = {}) {
+  return { id: uid(), kind, title: '', note: '', url: '', fileId: '', groupId: '', loop: false, spot: null, spotAll: null, createdAt: Date.now(), ...fields };
+}
+
+/** What to call an idea where it needs a name: its title, else the start of its note, else what it is. */
+export const ideaName = i => i.title.trim() || i.note.trim().split('\n')[0]
+  || (i.kind === 'link' ? describeLink(i.url).site : i.kind === 'image' ? 'Image' : 'Sound');
+
+/** How many ideas belong to each card: Map of group id → count. */
+export function ideaCounts(state) {
+  const counts = new Map();
+  for (const i of state.ideas) if (i.groupId) counts.set(i.groupId, (counts.get(i.groupId) || 0) + 1);
+  return counts;
+}
+
+/**
  * One project: its settings, its cards ("groups") of tasks, and its own work-session history.
  * Everything below that takes `state` works on a single project.
  */
@@ -72,6 +95,7 @@ export function emptyProject(kind = 'music', name) {
     sample: false,
     project: { name: name ?? KINDS[k].name, kind: k, unit: KINDS[k].unit, hoursPerDay: 2, workDays: [1, 2, 3, 4, 5, 6], bufferPct: 0 },
     groups: [],
+    ideas: [], // inspiration board, oldest first
     template: KINDS[k].template.map(x => ({ ...x })),
     log: [],
     session: null, // the work session in progress, if any
@@ -167,6 +191,7 @@ export function normalizeProject(raw) {
       createdAt: t.createdAt || Date.now(),
     })),
   }));
+  s.ideas = normalizeIdeas(raw.ideas, s.groups);
   if (Array.isArray(raw.template)) {
     s.template = raw.template
       .filter(t => t && t.name)
@@ -176,6 +201,33 @@ export function normalizeProject(raw) {
   s.session = normalizeSession(raw.session, s.groups);
   s.sessions = Array.isArray(raw.sessions) ? raw.sessions.map(normalizeEntry).filter(Boolean).slice(-SESSION_LIMIT) : [];
   return s;
+}
+
+function normalizeIdeas(raw, groups) {
+  if (!Array.isArray(raw)) return [];
+  const gids = new Set(groups.map(g => g.id));
+  const seen = new Set();
+  return raw.map(i => {
+    if (!i || typeof i !== 'object') return null;
+    const link = i.kind === 'link';
+    const url = link ? parseLink(i.url) : ''; // re-checked here because it ends up in an href
+    const fileId = !link && typeof i.fileId === 'string' && /^\w{1,64}$/.test(i.fileId) ? i.fileId : ''; // names a Firestore document
+    if (link ? !url : !(fileId && (i.kind === 'image' || i.kind === 'audio'))) return null;
+    // Early versions titled ideas automatically ("Pinterest pin"); only titles someone chose are worth showing.
+    const auto = link ? describeLink(url).label : i.kind === 'image' ? 'Pasted image' : null;
+    const id = typeof i.id === 'string' && i.id && !seen.has(i.id) ? i.id : uid();
+    seen.add(id);
+    return {
+      id, kind: i.kind, url, fileId,
+      title: i.title === auto ? '' : String(i.title ?? ''),
+      note: String(i.note ?? ''),
+      groupId: gids.has(i.groupId) ? i.groupId : '',
+      loop: !!i.loop,
+      spot: normalizeSpot(i.spot),
+      spotAll: normalizeSpot(i.spotAll),
+      createdAt: Number.isFinite(i.createdAt) ? i.createdAt : Date.now(),
+    };
+  }).filter(Boolean);
 }
 
 export function nextColor(state) {

@@ -6,6 +6,8 @@ import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signI
 import { getFirestore, doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { firebaseConfig } from './config.js';
 import { emptyWorkspace, normalizeWorkspace } from '../state/model.js';
+import { clearFiles } from '../state/media.js';
+import { initFileSync } from './media.js';
 import { workspace, commit, subscribe, replaceWorkspace } from '../state/store.js';
 
 const UPLOAD_DELAY_MS = 800;
@@ -31,7 +33,13 @@ export function initCloud({ onStatus, onMessage }) {
   let user = null, ref = null, unsubRemote = null;
   let applyingRemote = false, timer = 0, lastRemoteAt = 0;
 
-  const report = status => onStatus({ user, status });
+  let files = null, lastStatus = '', leaveAnyway = false;
+
+  // "Saved" has to mean the ideas' files too, so their status stands in while they're still uploading.
+  function report(status) {
+    lastStatus = status;
+    onStatus({ user, status: (status === 'saved' && files?.status()) || status });
+  }
 
   function applyRemote(data) {
     const w = normalizeWorkspace(data.state);
@@ -74,6 +82,9 @@ export function initCloud({ onStatus, onMessage }) {
   onAuthStateChanged(auth, async u => {
     unsubRemote?.();
     unsubRemote = null;
+    files?.stop();
+    files = null;
+    leaveAnyway = false;
     clearTimeout(timer);
     user = u;
     ref = null;
@@ -100,6 +111,8 @@ export function initCloud({ onStatus, onMessage }) {
       console.error('[do-date] load failed', e);
       return report('error');
     }
+    if (user !== u) return; // signed out while loading
+    files = initFileSync({ db, uid: u.uid, onChange: () => report(lastStatus), onMessage });
 
     // Live updates from other devices.
     unsubRemote = onSnapshot(userRef, snap => {
@@ -132,6 +145,14 @@ export function initCloud({ onStatus, onMessage }) {
         timer = 0;
         await upload();
       }
+      const unsynced = files ? await files.flush() : 0;
+      if (unsynced && !leaveAnyway) {
+        leaveAnyway = true;
+        onMessage(`${unsynced} idea ${unsynced === 1 ? "file hasn't" : "files haven't"} synced and would be lost. Click Sign out again to leave anyway.`, 9000);
+        return;
+      }
+      files?.stop();
+      files = null;
       unsubRemote?.();
       unsubRemote = null;
       ref = null;
@@ -140,6 +161,7 @@ export function initCloud({ onStatus, onMessage }) {
       // The data lives in the account now; don't leave it behind in this browser.
       replaceWorkspace(emptyWorkspace());
       commit({ list: true, settings: true });
+      await clearFiles().catch(e => console.error('[do-date] files not cleared', e));
       onMessage('Signed out. Your tank is saved to your account.');
     },
   };
